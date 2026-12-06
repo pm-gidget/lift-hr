@@ -156,6 +156,6 @@ $('undo').onclick=()=>{if(S.sets.length&&confirm('Remove the last set?')){S.sets
 $('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.start=null;save();phase='idle';phaseT0=null;
   $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');renderLog();render()}};
 $('connect').onclick=connect;
-document.addEventListener('visibilitychange',async()=>{if(document.visibilityState=='visible'&&dev&&(!wake||wake.released)){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState=='visible'&&dev&&!dev.gatt.connected){onDisc()}if(document.visibilityState=='visible'&&dev&&(!wake||wake.released)){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
 setInterval(render,250);renderLog();render();
 </script></body></html>
