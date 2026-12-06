@@ -41,7 +41,7 @@ h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
   <div class="small" id="sub">&nbsp;</div>
 </div>
 <button id="setBtn" class="big pri">Start set</button>
-<div id="entry">
+<div id="entry" style="display:none!important">
   <label>Exercise</label><input id="ex" list="exlist" autocomplete="off"><datalist id="exlist"></datalist>
   <div class="row"><div><label>Weight (lb)</label><input id="wt" type="number" inputmode="decimal"></div>
   <div><label>Reps</label><input id="reps" type="number" inputmode="numeric"></div>
@@ -49,10 +49,10 @@ h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
   <button id="saveSet" class="big pri">Save &amp; rest</button>
 </div>
 <h3>Session <span id="sessInfo"></span></h3>
-<table><thead><tr><th>#</th><th>Exercise</th><th>Load</th><th>RPE</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead><tbody id="log"></tbody></table>
+<table><thead><tr><th>#</th><th>Set time</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead><tbody id="log"></tbody></table>
 <div class="row" style="margin-top:12px"><button id="csvSets">Sets CSV</button><button id="csvHr">HR CSV</button></div>
 <div class="row" style="margin-top:8px"><button id="undo">Undo last set</button><button id="newSess" style="color:var(--red)">New session</button></div>
-<p class="small">Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
+<p class="small">Tap Start set and End set; log weight, reps and RPE in MyWorkout+ in the same order. Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
 <script>
 const $=id=>document.getElementById(id);
 const KEY='lifthr_v1';
@@ -124,8 +124,8 @@ $('setBtn').onclick=()=>{
   if(phase=='set'){ // end set
     phase='entry';$('entry').style.display='block';$('setBtn').style.display='none';
     pendingRest={end:Date.now(),peak,dur:Math.round((Date.now()-phaseT0)/1000)};
-    $('ex').value=S.last.ex||'';$('wt').value=S.last.wt||'';$('reps').value=S.last.reps||'';$('rpe').value='';
-    return;
+    $('ex').value='';$('wt').value='';$('reps').value='';$('rpe').value='';
+    $('saveSet').onclick();return;
   }
   // start a set
   if(!S.start)S.start=Date.now();
@@ -142,7 +142,7 @@ $('saveSet').onclick=()=>{
 };
 function renderLog(){
   const exs=[...new Set(S.sets.map(s=>s.ex).filter(Boolean))];$('exlist').innerHTML=exs.map(e=>`<option value="${e}">`).join('');
-  $('log').innerHTML=S.sets.slice().reverse().map(s=>`<tr><td>${s.n}</td><td>${s.ex||''}</td><td>${s.wt||''}×${s.reps||''}</td><td>${s.rpe||''}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`).join('');
+  $('log').innerHTML=S.sets.slice().reverse().map(s=>`<tr><td>${s.n}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`).join('');
 }
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;a.click()}
 const stamp=()=>new Date(S.start||Date.now()).toISOString().slice(0,16).replace(/[:T]/g,'-');
