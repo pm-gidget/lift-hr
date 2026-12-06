@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lift HR</title>
+<style>
+:root{--bg:#0d0f12;--card:#171a1f;--txt:#e9edf2;--mut:#8a93a0;--red:#e5484d;--amb:#f5a524;--grn:#30a46c;--blu:#3e7bfa}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px -apple-system,system-ui,sans-serif;padding:12px 14px 40px}
+button{font:inherit;border:0;border-radius:12px;padding:14px;background:var(--card);color:var(--txt);font-weight:600}
+button.pri{background:var(--blu)} button.big{width:100%;font-size:22px;padding:20px;margin-top:10px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+#status{color:var(--mut);font-size:14px;text-align:center;margin:6px 0}
+#hrbox{border-radius:20px;background:var(--card);text-align:center;padding:14px 8px;transition:background .3s}
+#hr{font-size:96px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#hrlab{color:var(--mut);font-size:14px}
+#timer{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:6px}
+#phase{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.rest-red{background:#3a1416!important}.rest-amb{background:#3a2a0c!important}.rest-grn{background:#0f3321!important}
+.set-on{background:#11203f!important}
+input,select{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid #2a2f37;background:#0f1216;color:var(--txt)}
+label{font-size:12px;color:var(--mut);display:block;margin:8px 0 3px}
+#entry{display:none;background:var(--card);border-radius:16px;padding:12px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{padding:6px 3px;border-bottom:1px solid #22262d;text-align:left}th{color:var(--mut);font-weight:500}
+h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
+.small{font-size:13px;color:var(--mut)}
+</style></head><body>
+<div class="row"><button id="connect" class="pri">Connect H10</button><button id="settingsBtn" style="flex:0 0 auto">⚙︎</button></div>
+<div id="status">Not connected</div>
+<div id="settings" style="display:none;background:var(--card);border-radius:12px;padding:10px;margin-bottom:8px">
+  <div class="row"><div><label>Ready below (bpm)</label><input id="thr" type="number" inputmode="numeric"></div>
+  <div><label>Amber margin (bpm)</label><input id="amb" type="number" inputmode="numeric"></div></div>
+  <label><input id="beep" type="checkbox" style="width:auto"> Buzz/beep when ready</label>
+</div>
+<div id="hrbox">
+  <div id="phase">idle</div>
+  <div id="hr">--</div><div id="hrlab">bpm</div>
+  <div id="timer">0:00</div>
+  <div class="small" id="sub">&nbsp;</div>
+</div>
+<button id="setBtn" class="big pri">Start set</button>
+<div id="entry">
+  <label>Exercise</label><input id="ex" list="exlist" autocomplete="off"><datalist id="exlist"></datalist>
+  <div class="row"><div><label>Weight (lb)</label><input id="wt" type="number" inputmode="decimal"></div>
+  <div><label>Reps</label><input id="reps" type="number" inputmode="numeric"></div>
+  <div><label>RPE</label><input id="rpe" type="number" inputmode="decimal" step="0.5"></div></div>
+  <button id="saveSet" class="big pri">Save &amp; rest</button>
+</div>
+<h3>Session <span id="sessInfo"></span></h3>
+<table><thead><tr><th>#</th><th>Exercise</th><th>Load</th><th>RPE</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead><tbody id="log"></tbody></table>
+<div class="row" style="margin-top:12px"><button id="csvSets">Sets CSV</button><button id="csvHr">HR CSV</button></div>
+<div class="row" style="margin-top:8px"><button id="undo">Undo last set</button><button id="newSess" style="color:var(--red)">New session</button></div>
+<p class="small">Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='lifthr_v1';
+let S=JSON.parse(localStorage.getItem(KEY)||'null')||{sets:[],hr:[],start:null,settings:{thr:120,amb:10,beep:true},last:{}};
+let hr=null,phase='idle',phaseT0=null,peak=0,pendingRest=null,readyFired=false,dev=null,wake=null;
+const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
+$('thr').value=S.settings.thr;$('amb').value=S.settings.amb;$('beep').checked=S.settings.beep;
+['thr','amb'].forEach(k=>$(k).onchange=()=>{S.settings[k]=+$(k).value||S.settings[k];save()});
+$('beep').onchange=()=>{S.settings.beep=$('beep').checked;save()};
+$('settingsBtn').onclick=()=>{const s=$('settings');s.style.display=s.style.display=='none'?'block':'none'};
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const ts=d=>new Date(d).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+
+async function connect(){
+  if(!navigator.bluetooth){$('status').textContent='No Web Bluetooth here. On iPhone use Bluefy; on Mac use Chrome.';return}
+  try{
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    dev.addEventListener('gattserverdisconnected',onDisc);
+    await attach();
+  }catch(e){$('status').textContent='Connect failed: '+e.message}
+}
+async function attach(){
+  $('status').textContent='Connecting to '+(dev.name||'strap')+'…';
+  const srv=await dev.gatt.connect();
+  const ch=await (await srv.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged',onHR);
+  await ch.startNotifications();
+  $('status').textContent='Connected: '+(dev.name||'H10');$('connect').textContent='Connected ✓';
+  try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
+}
+async function onDisc(){
+  $('status').textContent='Disconnected, retrying…';$('connect').textContent='Reconnect';
+  for(let i=0;i<10;i++){try{await new Promise(r=>setTimeout(r,1500));await attach();return}catch(e){}}
+  $('status').textContent='Disconnected. Tap Reconnect.';
+}
+function onHR(e){
+  const v=e.target.value,f=v.getUint8(0);
+  hr=(f&1)?v.getUint16(1,true):v.getUint8(1);
+  const now=Date.now();
+
+  const lastS=S.hr[S.hr.length-1];
+  if(!lastS||now-lastS[0]>=1000){S.hr.push([now,hr]);if(S.hr.length%15==0)save()}
+  if(phase=='set')peak=Math.max(peak,hr);
+  render();
+}
+function render(){
+  $('hr').textContent=hr??'--';
+  const box=$('hrbox');box.className='';
+  const el=phaseT0?(Date.now()-phaseT0)/1000:0;
+  $('timer').textContent=fmt(el);
+  if(phase=='set'){box.classList.add('set-on');$('phase').textContent='set';$('sub').textContent='peak '+(peak||'--')}
+  else if(phase=='rest'){
+    $('phase').textContent='rest';
+    const t=S.settings.thr,a=S.settings.amb;
+    if(hr==null){$('sub').textContent='no HR'}
+    else if(hr<t){box.classList.add('rest-grn');$('sub').textContent='READY (under '+t+')';
+      if(!readyFired){readyFired=true;pendingRest.readyAt=Math.round(el);if(S.settings.beep)ping()}}
+    else if(hr<t+a){box.classList.add('rest-amb');$('sub').textContent='almost: '+(hr-t+1)+' to go'}
+    else{box.classList.add('rest-red');$('sub').textContent='recovering: '+(hr-t+1)+' to go'}
+  } else {$('phase').textContent='idle';$('sub').innerHTML='&nbsp;'}
+  $('sessInfo').textContent=S.start?('· started '+ts(S.start)+' · '+fmt((Date.now()-S.start)/1000)+' · '+S.sets.length+' sets'):'';
+}
+function ping(){
+  try{navigator.vibrate?.([200,100,200])}catch(e){}
+  try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();
+    o.frequency.value=880;o.connect(g);g.connect(c.destination);g.gain.value=.2;o.start();o.stop(c.currentTime+.35)}catch(e){}
+}
+$('setBtn').onclick=()=>{
+  if(phase=='set'){ // end set
+    phase='entry';$('entry').style.display='block';$('setBtn').style.display='none';
+    pendingRest={end:Date.now(),peak,dur:Math.round((Date.now()-phaseT0)/1000)};
+    $('ex').value=S.last.ex||'';$('wt').value=S.last.wt||'';$('reps').value=S.last.reps||'';$('rpe').value='';
+    return;
+  }
+  // start a set
+  if(!S.start)S.start=Date.now();
+  if(phase=='rest'&&S.sets.length){const l=S.sets[S.sets.length-1];l.rest_s=Math.round((Date.now()-l.end)/1000);l.next_start_hr=hr;save()}
+  phase='set';phaseT0=Date.now();peak=hr||0;$('setBtn').textContent='End set';$('setBtn').classList.remove('pri');renderLog();render();
+};
+$('saveSet').onclick=()=>{
+  const s={n:S.sets.length+1,ex:$('ex').value.trim(),wt:$('wt').value,reps:$('reps').value,rpe:$('rpe').value,
+    start:pendingRest.end-pendingRest.dur*1000,end:pendingRest.end,dur_s:pendingRest.dur,peak_hr:pendingRest.peak||null,end_hr:hr,rest_s:null,ready_s:null,next_start_hr:null};
+  S.sets.push(s);S.last={ex:s.ex,wt:s.wt,reps:s.reps};save();
+  pendingRest=s;readyFired=false;phase='rest';phaseT0=s.end;
+  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');
+  renderLog();render();
+};
+function renderLog(){
+  const exs=[...new Set(S.sets.map(s=>s.ex).filter(Boolean))];$('exlist').innerHTML=exs.map(e=>`<option value="${e}">`).join('');
+  $('log').innerHTML=S.sets.slice().reverse().map(s=>`<tr><td>${s.n}</td><td>${s.ex||''}</td><td>${s.wt||''}×${s.reps||''}</td><td>${s.rpe||''}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`).join('');
+}
+function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;a.click()}
+const stamp=()=>new Date(S.start||Date.now()).toISOString().slice(0,16).replace(/[:T]/g,'-');
+$('csvSets').onclick=()=>{
+  const h='set,exercise,weight_lb,reps,rpe,start,end,set_sec,peak_hr,end_hr,rest_sec,sec_to_ready,next_set_start_hr';
+  const rows=S.sets.map(s=>[s.n,'"'+(s.ex||'').replace(/"/g,'""')+'"',s.wt,s.reps,s.rpe,new Date(s.start).toISOString(),new Date(s.end).toISOString(),s.dur_s,s.peak_hr??'',s.end_hr??'',s.rest_s??'',s.readyAt??'',s.next_start_hr??''].join(','));
+  dl('lift-sets-'+stamp()+'.csv',[h,...rows].join('\n'));
+};
+$('csvHr').onclick=()=>dl('lift-hr-'+stamp()+'.csv',['time,hr',...S.hr.map(r=>new Date(r[0]).toISOString()+','+r[1])].join('\n'));
+$('undo').onclick=()=>{if(S.sets.length&&confirm('Remove the last set?')){S.sets.pop();save();renderLog();render()}};
+$('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.start=null;save();phase='idle';phaseT0=null;
+  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');renderLog();render()}};
+$('connect').onclick=connect;
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState=='visible'&&dev&&(!wake||wake.released)){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
+setInterval(render,250);renderLog();render();
+</script></body></html>
