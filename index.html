@@ -26,6 +26,9 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 th,td{padding:6px 3px;border-bottom:1px solid #22262d;text-align:left}th{color:var(--mut);font-weight:500}
 h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
 .small{font-size:13px;color:var(--mut)}
+button.endset{background:#ffd60a;color:#000;box-shadow:0 0 0 3px #fff;font-weight:800}
+#blockBtn{width:100%;margin-top:8px;border:1px solid #3a404a}
+tr.blk td{color:var(--amb);font-weight:700;border-bottom:1px solid #3a2a0c;padding-top:10px}
 </style></head><body>
 <div class="row"><button id="connect" class="pri">Connect H10</button><button id="settingsBtn" style="flex:0 0 auto">⚙︎</button></div>
 <div id="status">Not connected</div>
@@ -41,6 +44,7 @@ h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
   <div class="small" id="sub">&nbsp;</div>
 </div>
 <button id="setBtn" class="big pri">Start set</button>
+<button id="blockBtn">Start block 2</button>
 <div id="entry" style="display:none!important">
   <label>Exercise</label><input id="ex" list="exlist" autocomplete="off"><datalist id="exlist"></datalist>
   <div class="row"><div><label>Weight (lb)</label><input id="wt" type="number" inputmode="decimal"></div>
@@ -52,7 +56,7 @@ h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
 <table><thead><tr><th>#</th><th>Set time</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead><tbody id="log"></tbody></table>
 <div class="row" style="margin-top:12px"><button id="csvSets">Sets CSV</button><button id="csvHr">HR CSV</button></div>
 <div class="row" style="margin-top:8px"><button id="undo">Undo last set</button><button id="newSess" style="color:var(--red)">New session</button></div>
-<p class="small">Tap Start set and End set; log weight, reps and RPE in MyWorkout+ in the same order. Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
+<p class="small">Tap Start set and End set (warm-ups too). Start block when you move to a new exercise. When you're done, export Sets CSV and HR CSV; log weight, reps and RPE in MyWorkout+ in the same order. Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
 <script>
 const $=id=>document.getElementById(id);
 const KEY='lifthr_v1';
@@ -130,32 +134,35 @@ $('setBtn').onclick=()=>{
   // start a set
   if(!S.start)S.start=Date.now();
   if(phase=='rest'&&S.sets.length){const l=S.sets[S.sets.length-1];l.rest_s=Math.round((Date.now()-l.end)/1000);l.next_start_hr=hr;save()}
-  phase='set';phaseT0=Date.now();peak=hr||0;$('setBtn').textContent='End set';$('setBtn').classList.remove('pri');renderLog();render();
+  phase='set';phaseT0=Date.now();peak=hr||0;$('setBtn').textContent='End set';$('setBtn').classList.remove('pri');$('setBtn').classList.add('endset');renderLog();render();
 };
 $('saveSet').onclick=()=>{
-  const s={n:S.sets.length+1,ex:$('ex').value.trim(),wt:$('wt').value,reps:$('reps').value,rpe:$('rpe').value,
+  const s={n:S.sets.length+1,block:S.block||1,ex:$('ex').value.trim(),wt:$('wt').value,reps:$('reps').value,rpe:$('rpe').value,
     start:pendingRest.end-pendingRest.dur*1000,end:pendingRest.end,dur_s:pendingRest.dur,peak_hr:pendingRest.peak||null,end_hr:hr,rest_s:null,ready_s:null,next_start_hr:null};
   S.sets.push(s);S.last={ex:s.ex,wt:s.wt,reps:s.reps};save();
   pendingRest=s;readyFired=false;phase='rest';phaseT0=s.end;
-  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');
+  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');$('setBtn').classList.remove('endset');
   renderLog();render();
 };
 function renderLog(){
   const exs=[...new Set(S.sets.map(s=>s.ex).filter(Boolean))];$('exlist').innerHTML=exs.map(e=>`<option value="${e}">`).join('');
-  $('log').innerHTML=S.sets.slice().reverse().map(s=>`<tr><td>${s.n}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`).join('');
+  $('blockBtn').textContent='Start block '+((S.block||1)+1);
+  const rv=S.sets.slice().reverse();
+  $('log').innerHTML=(S.sets.length&&(S.block||1)>(S.sets[S.sets.length-1].block||1)?`<tr class=blk><td colspan=5>Block ${S.block}</td></tr>`:'')+rv.map((s,i)=>`<tr><td>${s.n}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`+((i==rv.length-1||(rv[i+1].block||1)!=(s.block||1))?`<tr class=blk><td colspan=5>Block ${s.block||1}</td></tr>`:'')).join('');
 }
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;a.click()}
 const stamp=()=>new Date(S.start||Date.now()).toISOString().slice(0,16).replace(/[:T]/g,'-');
 $('csvSets').onclick=()=>{
-  const h='set,exercise,weight_lb,reps,rpe,start,end,set_sec,peak_hr,end_hr,rest_sec,sec_to_ready,next_set_start_hr';
-  const rows=S.sets.map(s=>[s.n,'"'+(s.ex||'').replace(/"/g,'""')+'"',s.wt,s.reps,s.rpe,new Date(s.start).toISOString(),new Date(s.end).toISOString(),s.dur_s,s.peak_hr??'',s.end_hr??'',s.rest_s??'',s.readyAt??'',s.next_start_hr??''].join(','));
+  const h='block,set,exercise,weight_lb,reps,rpe,start,end,set_sec,peak_hr,end_hr,rest_sec,sec_to_ready,next_set_start_hr';
+  const rows=S.sets.map(s=>[s.block||1,s.n,'"'+(s.ex||'').replace(/"/g,'""')+'"',s.wt,s.reps,s.rpe,new Date(s.start).toISOString(),new Date(s.end).toISOString(),s.dur_s,s.peak_hr??'',s.end_hr??'',s.rest_s??'',s.readyAt??'',s.next_start_hr??''].join(','));
   dl('lift-sets-'+stamp()+'.csv',[h,...rows].join('\n'));
 };
 $('csvHr').onclick=()=>dl('lift-hr-'+stamp()+'.csv',['time,hr',...S.hr.map(r=>new Date(r[0]).toISOString()+','+r[1])].join('\n'));
 $('undo').onclick=()=>{if(S.sets.length&&confirm('Remove the last set?')){S.sets.pop();save();renderLog();render()}};
-$('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.start=null;save();phase='idle';phaseT0=null;
-  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');renderLog();render()}};
+$('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.start=null;S.block=1;save();phase='idle';phaseT0=null;
+  $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');$('setBtn').classList.remove('endset');renderLog();render()}};
 $('connect').onclick=connect;
+$('blockBtn').onclick=()=>{S.block=(S.block||1)+1;save();renderLog();render()};
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState=='visible'&&dev&&!dev.gatt.connected){onDisc()}if(document.visibilityState=='visible'&&dev&&(!wake||wake.released)){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
 setInterval(render,250);renderLog();render();
 </script></body></html>
