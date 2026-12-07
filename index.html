@@ -150,7 +150,21 @@ function renderLog(){
   const rv=S.sets.slice().reverse();
   $('log').innerHTML=(S.sets.length&&(S.block||1)>(S.sets[S.sets.length-1].block||1)?`<tr class=blk><td colspan=5>Block ${S.block}</td></tr>`:'')+rv.map((s,i)=>`<tr><td>${s.n}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`+((i==rv.length-1||(rv[i+1].block||1)!=(s.block||1))?`<tr class=blk><td colspan=5>Block ${s.block||1}</td></tr>`:'')).join('');
 }
-function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;a.click()}
+async function dl(name,text){
+  try{const f=new File([text],name,{type:'text/csv'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name=='AbortError')return}
+  showText(name,text);
+}
+function showText(name,text){
+  let m=document.getElementById('csvModal');if(m)m.remove();
+  m=document.createElement('div');m.id='csvModal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;padding:16px;display:flex;flex-direction:column;gap:8px';
+  m.innerHTML='<div style="font-weight:700">'+name+'</div><div class=small>Tap Copy, then paste it into your chat with me (or Notes).</div><textarea readonly style="flex:1;width:100%;background:#0f1216;color:#e9edf2;border:1px solid #2a2f37;border-radius:10px;padding:8px;font:12px ui-monospace,monospace"></textarea><div class=row><button id=cpy class=pri>Copy</button><button id=shr>Share</button><button id=cls>Close</button></div>';
+  document.body.appendChild(m);const ta=m.querySelector('textarea');ta.value=text;
+  m.querySelector('#cpy').onclick=async()=>{try{await navigator.clipboard.writeText(text)}catch(e){ta.focus();ta.select();document.execCommand('copy')}m.querySelector('#cpy').textContent='Copied ✓'};
+  m.querySelector('#shr').onclick=async()=>{try{await navigator.share({title:name,text})}catch(e){m.querySelector('#shr').textContent='Not supported'}};
+  m.querySelector('#cls').onclick=()=>m.remove();
+}
 const stamp=()=>new Date(S.start||Date.now()).toISOString().slice(0,16).replace(/[:T]/g,'-');
 $('csvSets').onclick=()=>{
   const h='block,set,exercise,weight_lb,reps,rpe,start,end,set_sec,peak_hr,end_hr,rest_sec,sec_to_ready,next_set_start_hr';
