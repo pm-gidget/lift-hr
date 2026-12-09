@@ -28,7 +28,24 @@ h3{margin:18px 0 4px;font-size:15px;color:var(--mut)}
 .small{font-size:13px;color:var(--mut)}
 button.endset{background:#ffd60a;color:#000;box-shadow:0 0 0 3px #fff;font-weight:800}
 #blockBtn{width:100%;margin-top:8px;border:1px solid #3a404a}
-tr.blk td{color:var(--amb);font-weight:700;border-bottom:1px solid #3a2a0c;padding-top:10px}
+table.fx{table-layout:fixed}
+.bcard{margin-top:10px;border-radius:14px;border:1px solid #2a2f37;border-left:6px solid var(--amb);background:transparent;overflow:hidden}
+.bcard.alt{background:#1d232b}
+.bcard.cur{border-color:var(--blu);border-left-color:var(--blu);box-shadow:0 0 0 1px rgba(62,123,250,.45)}
+.bh{display:flex;justify-content:space-between;align-items:center;padding:8px 10px 2px;font-weight:800;font-size:15px;color:var(--amb)}
+.bcard.cur .bh{color:#7fa8ff}
+.bh span{font-weight:500;font-size:12px;color:var(--mut)}
+.bcard table{margin:0 0 4px}.bcard td{border-bottom:1px solid #2a2f37}.bcard tr:last-child td{border-bottom:0}
+.bcard td{padding:7px 4px}.bcard td:first-child,#loghead th:first-child{padding-left:10px}
+.empty{padding:8px 10px 12px;color:var(--mut);font-size:13px}
+#clipBtn{flex:2;border:1px solid #3a404a}
+#clipModal{position:fixed;inset:0;background:#0d0f12;z-index:98;overflow:auto;padding:14px 14px 40px}
+#clipModal h2{margin:0 0 6px;font-size:18px}
+#clipModal canvas{width:100%;border-radius:10px;background:#0f1216;display:block;margin-top:8px}
+#clipModal table td.w{color:var(--amb);font-weight:700}
+#clipModal tr.sel td{background:#1d232b}
+.bar{height:10px;border-radius:5px;background:#22262d;overflow:hidden;margin:10px 0}.bar>div{height:100%;width:0;background:var(--blu)}
+.sum{font-size:15px;font-weight:600;margin:6px 0;line-height:1.35}
 </style></head><body>
 <div class="row"><button id="connect" class="pri">Connect H10</button><button id="settingsBtn" style="flex:0 0 auto">⚙︎</button></div>
 <div id="status">Not connected</div>
@@ -45,6 +62,8 @@ tr.blk td{color:var(--amb);font-weight:700;border-bottom:1px solid #3a2a0c;paddi
 </div>
 <button id="setBtn" class="big pri">Start set</button>
 <button id="blockBtn">Start block 2</button>
+<div class="row" style="margin-top:8px"><button id="clipBtn">🎥 Analyze clip</button><select id="clipEx"><option value="squat">Squat</option><option value="deadlift">Deadlift</option></select><select id="clipView"><option value="side">Side</option><option value="front">Front</option></select></div>
+<input type="file" id="clipFile" accept="video/*" style="display:none">
 <div id="entry" style="display:none!important">
   <label>Exercise</label><input id="ex" list="exlist" autocomplete="off"><datalist id="exlist"></datalist>
   <div class="row"><div><label>Weight (lb)</label><input id="wt" type="number" inputmode="decimal"></div>
@@ -53,14 +72,17 @@ tr.blk td{color:var(--amb);font-weight:700;border-bottom:1px solid #3a2a0c;paddi
   <button id="saveSet" class="big pri">Save &amp; rest</button>
 </div>
 <h3>Session <span id="sessInfo"></span></h3>
-<table><thead><tr><th>#</th><th>Set time</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead><tbody id="log"></tbody></table>
-<div class="row" style="margin-top:12px"><button id="csvSets">Sets CSV</button><button id="csvHr">HR CSV</button></div>
+<table class="fx" id="loghead"><colgroup><col style="width:11%"><col style="width:20%"><col style="width:15%"><col style="width:32%"><col style="width:22%"></colgroup><thead><tr><th>#</th><th>Set time</th><th>Peak</th><th>Rest</th><th>Start HR</th></tr></thead></table>
+<div id="log"></div>
+<div id="clipListWrap" style="display:none"><h3>Clips (tap to reopen)</h3><div id="clipList"></div></div>
+<div class="row" style="margin-top:12px"><button id="csvSets">Sets CSV</button><button id="csvHr">HR CSV</button><button id="csvClips">Clip CSV</button></div>
 <div class="row" style="margin-top:8px"><button id="undo">Undo last set</button><button id="newSess" style="color:var(--red)">New session</button></div>
-<p class="small">Tap Start set and End set (warm-ups too). Start block when you move to a new exercise. When you're done, export Sets CSV and HR CSV; log weight, reps and RPE in MyWorkout+ in the same order. Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
+<p class="small">Tap Start set and End set (warm-ups too). Start block when you move to a new exercise. Analyze clip: film a squat or deadlift set, then pick the video here (works without the strap). When you're done, export Sets CSV and HR CSV; log weight, reps and RPE in MyWorkout+ in the same order. Phase colors: red = still recovering, amber = close, green = ready. Data stays on this device (saved in the browser).</p>
 <script>
 const $=id=>document.getElementById(id);
 const KEY='lifthr_v1';
 let S=JSON.parse(localStorage.getItem(KEY)||'null')||{sets:[],hr:[],start:null,settings:{thr:120,amb:10,beep:true},last:{}};
+S.clips=S.clips||[];S.clipOpts=S.clipOpts||{ex:'squat',view:'front'};
 let hr=null,phase='idle',phaseT0=null,peak=0,pendingRest=null,readyFired=false,dev=null,wake=null;
 const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
 $('thr').value=S.settings.thr;$('amb').value=S.settings.amb;$('beep').checked=S.settings.beep;
@@ -146,9 +168,20 @@ $('saveSet').onclick=()=>{
 };
 function renderLog(){
   const exs=[...new Set(S.sets.map(s=>s.ex).filter(Boolean))];$('exlist').innerHTML=exs.map(e=>`<option value="${e}">`).join('');
-  $('blockBtn').textContent='Start block '+((S.block||1)+1);
-  const rv=S.sets.slice().reverse();
-  $('log').innerHTML=(S.sets.length&&(S.block||1)>(S.sets[S.sets.length-1].block||1)?`<tr class=blk><td colspan=5>Block ${S.block}</td></tr>`:'')+rv.map((s,i)=>`<tr><td>${s.n}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`+((i==rv.length-1||(rv[i+1].block||1)!=(s.block||1))?`<tr class=blk><td colspan=5>Block ${s.block||1}</td></tr>`:'')).join('');
+  const cur=S.block||1;
+  $('blockBtn').textContent='Start block '+(cur+1);
+  const g=new Map();S.sets.forEach(s=>{const b=s.block||1;if(!g.has(b))g.set(b,[]);g.get(b).push(s)});
+  if(!g.has(cur))g.set(cur,[]);
+  const keys=[...g.keys()].sort((a,b)=>b-a); // newest block on top, header above its own sets
+  $('log').innerHTML=keys.map(b=>{
+    const ss=g.get(b).slice().reverse(); // newest set first within the block
+    const rows=ss.map(s=>{const nc=(S.clips||[]).filter(c=>c.set==s.n).length;
+      return `<tr><td>${s.n}${nc?' 🎥':''}</td><td>${fmt(s.dur_s)}</td><td>${s.peak_hr??''}</td><td>${s.rest_s!=null?fmt(s.rest_s):''}${s.readyAt!=null?' <span class=small>(rdy '+fmt(s.readyAt)+')</span>':''}</td><td>${s.next_start_hr??''}</td></tr>`}).join('');
+    const isCur=b==cur;
+    return `<div class="bcard${b%2==0?' alt':''}${isCur?' cur':''}"><div class="bh"><div>Block ${b}${isCur?' · now':''}</div><span>${ss.length} set${ss.length==1?'':'s'}</span></div>`+
+      (ss.length?`<table class="fx"><colgroup><col style="width:11%"><col style="width:20%"><col style="width:15%"><col style="width:32%"><col style="width:22%"></colgroup><tbody>${rows}</tbody></table>`:`<div class="empty">No sets yet. Tap Start set.</div>`)+`</div>`;
+  }).join('');
+  renderClipList();
 }
 async function dl(name,text){
   try{const f=new File([text],name,{type:'text/csv'});
@@ -173,10 +206,230 @@ $('csvSets').onclick=()=>{
 };
 $('csvHr').onclick=()=>dl('lift-hr-'+stamp()+'.csv',['time,hr',...S.hr.map(r=>new Date(r[0]).toISOString()+','+r[1])].join('\n'));
 $('undo').onclick=()=>{if(S.sets.length&&confirm('Remove the last set?')){S.sets.pop();save();renderLog();render()}};
-$('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.start=null;S.block=1;save();phase='idle';phaseT0=null;
+$('newSess').onclick=()=>{if(confirm('Clear this session? Export CSVs first if you want them.')){S.sets=[];S.hr=[];S.clips=[];S.start=null;S.block=1;save();phase='idle';phaseT0=null;
   $('entry').style.display='none';$('setBtn').style.display='block';$('setBtn').textContent='Start set';$('setBtn').classList.add('pri');$('setBtn').classList.remove('endset');renderLog();render()}};
 $('connect').onclick=connect;
 $('blockBtn').onclick=()=>{S.block=(S.block||1)+1;save();renderLog();render()};
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState=='visible'&&dev&&!dev.gatt.connected){onDisc()}if(document.visibilityState=='visible'&&dev&&(!wake||wake.released)){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
+// ================= Analyze clip (MediaPipe PoseLandmarker, runs on this device) =================
+const MP_VER='0.10.21',MP_BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+MP_VER;
+const MP_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const SAMPLE_DT=1/12, KNEE_IN_THR=0.10; // sample spacing (s); knee-in threshold as fraction of ankle width
+let mpV=null,mpFiles=null,lmk=null,lmkMode='',tsBase=0,clipCancel=false;
+$('clipEx').value=S.clipOpts.ex;$('clipView').value=S.clipOpts.view;
+['clipEx','clipView'].forEach(id=>$(id).onchange=()=>{S.clipOpts={ex:$('clipEx').value,view:$('clipView').value};save()});
+$('clipBtn').onclick=()=>{$('clipFile').value='';$('clipFile').click()};
+$('clipFile').onchange=()=>{const f=$('clipFile').files[0];$('clipFile').value='';if(f)analyzeFile(f)};
+
+async function mkLandmarker(delegate){
+  return mpV.PoseLandmarker.createFromOptions(mpFiles,{baseOptions:{modelAssetPath:MP_MODEL,delegate},runningMode:'VIDEO',numPoses:1,
+    minPoseDetectionConfidence:.4,minPosePresenceConfidence:.4,minTrackingConfidence:.4});
+}
+async function getLandmarker(msg){
+  if(lmk)return lmk;
+  msg('Loading pose model (first time only, about 6 MB)…');
+  if(!mpV){mpV=await import(MP_BASE+'/vision_bundle.mjs');mpFiles=await mpV.FilesetResolver.forVisionTasks(MP_BASE+'/wasm')}
+  try{lmk=await mkLandmarker('GPU');lmkMode='GPU'}catch(e){lmk=await mkLandmarker('CPU');lmkMode='CPU'}
+  tsBase=0;return lmk;
+}
+function seekTo(v,t){return new Promise(res=>{let d=false;const f=()=>{if(d)return;d=true;clearTimeout(to);v.removeEventListener('seeked',f);res()};
+  const to=setTimeout(f,3000);v.addEventListener('seeked',f);v.currentTime=t})}
+
+// ---- signal processing
+function interp(a){const n=a.length;let first=-1,last=-1;for(let i=0;i<n;i++)if(!isNaN(a[i])){if(first<0)first=i;last=i}
+  if(first<0)return false;
+  for(let i=0;i<first;i++)a[i]=a[first];for(let i=last+1;i<n;i++)a[i]=a[last];
+  for(let i=first;i<last;i++)if(isNaN(a[i])){let j=i;while(isNaN(a[j]))j++;const a0=a[i-1],a1=a[j];for(let k=i;k<j;k++)a[k]=a0+(a1-a0)*(k-i+1)/(j-i+1)}return true}
+function smooth(a){const n=a.length,m=a.map((_,i)=>{const w=[a[Math.max(0,i-1)],a[i],a[Math.min(n-1,i+1)]].sort((x,y)=>x-y);return w[1]});
+  return m.map((_,i)=>{let s=0,c=0;for(let k=-2;k<=2;k++){const j=i+k;if(j>=0&&j<n){s+=m[j];c++}}return s/c})}
+function zigzag(y,d){ // alternating local extrema separated by at least d
+  const n=y.length,out=[];let lo=0,hi=0,dir=0;
+  for(let i=1;i<n;i++){
+    if(y[i]>y[hi])hi=i;if(y[i]<y[lo])lo=i;
+    if(dir<=0&&y[i]-y[lo]>=d){out.push({i:lo,mx:false});dir=1;hi=i}
+    else if(dir>=0&&y[hi]-y[i]>=d){out.push({i:hi,mx:true});dir=-1;lo=i}
+  }
+  if(dir==1)out.push({i:hi,mx:true});else if(dir==-1)out.push({i:lo,mx:false});
+  if(!out.length)return out;
+  if(out[0].i>0)out.unshift({i:0,mx:!out[0].mx});
+  if(out[out.length-1].i<n-1)out.push({i:n-1,mx:!out[out.length-1].mx});
+  return out;
+}
+function cross(t,y,i,dir,level){ // walk from i in dir until y<=level; return interpolated time
+  let a=i;while(a+dir>=0&&a+dir<y.length&&y[a+dir]>level)a+=dir;
+  const b=a+dir;if(b<0||b>=y.length)return t[a];
+  if(y[a]==y[b])return t[a];const f=(y[a]-level)/(y[a]-y[b]);return t[a]+(t[b]-t[a])*Math.max(0,Math.min(1,f));
+}
+function lmAt(F,i,k){const p=F[i]&&F[i].p;return p?{x:p[k*3],y:p[k*3+1],v:p[k*3+2]}:null}
+function kneeMetrics(F,idx){ // median over idx-1..idx+1
+  const rs=[];
+  for(let i=idx-1;i<=idx+1;i++){
+    if(i<0||i>=F.length||!F[i].p)continue;
+    const g=k=>lmAt(F,i,k),h1=g(23),h2=g(24),lk=g(25),rk=g(26),la=g(27),ra=g(28);
+    if([lk,rk,la,ra,h1,h2].some(q=>q.v<0.5))continue; // knees/ankles must actually be visible
+    const hx=(h1.x+h2.x)/2,as=Math.abs(la.x-ra.x);if(as<0.04)continue;
+    const inR=(ra.x-rk.x)*Math.sign(ra.x-hx)/as, inL=(la.x-lk.x)*Math.sign(la.x-hx)/as; // + = knee inside ankle line
+    rs.push({inR,inL,sep:Math.abs(lk.x-rk.x)/as})}
+  if(!rs.length)return null;
+  const med=k=>{const a=rs.map(r=>r[k]).sort((x,y)=>x-y);return a[Math.floor(a.length/2)]};
+  return {inR:med('inR'),inL:med('inL'),sep:med('sep')}
+}
+function detectReps(F,ex,view){
+  const n=F.length,t=F.map(f=>f.t),y=new Array(n).fill(NaN);let ok=0;
+  F.forEach((f,i)=>{if(!f.p)return;const a=lmAt(F,i,23),b=lmAt(F,i,24);
+    if(a.v>.3&&b.v>.3){y[i]=(a.y+b.y)/2;ok++}else if(a.v>.5||b.v>.5){y[i]=a.v>b.v?a.y:b.y;ok++}});
+  if(ok<Math.max(8,n*.3)||!interp(y))return {err:'Could not see your hips well enough. Frame your whole body and keep the camera still.'};
+  const ys=smooth(y),sg=ex=='squat'?1:-1,z=ys.map(v=>v*sg); // peak of z = bottom of squat / lockout of deadlift
+  const sorted=ys.slice().sort((a,b)=>a-b),range=sorted[Math.floor(n*.95)]-sorted[Math.floor(n*.05)];
+  const d=Math.max(0.025,range*0.3),zz=zigzag(z,d);
+  const cand=[];
+  for(let k=0;k<zz.length;k++){if(!zz[k].mx)continue;
+    const L=zz[k-1],R=zz[k+1];if(!L&&!R)continue;
+    const refL=L?z[L.i]:null,refR=R?z[R.i]:null,ref=refL!=null&&refR!=null?(refL+refR)/2:(refL??refR);
+    cand.push({k,pk:zz[k].i,L,R,refL,refR,travel:z[zz[k].i]-ref})}
+  const maxT=Math.max(0,...cand.map(c=>c.travel)),reps=[];
+  for(const c of cand){
+    if(c.travel<Math.max(0.03,maxT*0.5))continue;
+    const pk=c.pk,peak=z[pk];
+    const l0=c.L?c.refL:z[0]*0+z[pk]-c.travel, r0=c.R?c.refR:z[pk]-c.travel;
+    const iL=c.L?c.L.i:0,iR=c.R?c.R.i:n-1;
+    // phase boundaries: where the signal leaves / returns to within 10% of the resting level
+    const tl=cross(t,z,pk,-1,l0+0.1*(peak-l0)),tr=cross(t,z,pk,1,r0+0.1*(peak-r0));
+    const left=t[pk]-tl,right=tr-t[pk];
+    if(left<0.2||right<0.2)continue; // cut-off or glitch
+    reps.push({pk,tl,tp:t[pk],tr,left,right,travel:c.travel,iL,iR});
+  }
+  // merge duplicates closer than 0.6s
+  const R=[];for(const r of reps){const l=R[R.length-1];if(l&&r.tp-l.tp<0.6){if(r.travel>l.travel)R[R.length-1]=r}else R.push(r)}
+  const out=R.map((r,i)=>{
+    const down=ex=='squat'?r.left:r.right,up=ex=='squat'?r.right:r.left;
+    const o={n:i+1,t0:r.tl,tp:r.tp,t1:r.tr,rep:r.tr-r.tl,down,up,depth:r.travel*100,rk:null,lk:null,rkd:null,lkd:null,pk:r.pk};
+    if(view=='front'){
+      const topIdx=Math.max(0,Math.min(n-1,Math.round(ex=='squat'?r.iL:r.iR))),
+        // squat: compare the bottom against standing at the start of the rep. deadlift: compare mid-lift against the floor setup.
+        botIdx=ex=='squat'?r.pk:Math.round((r.iL+r.pk)/2),refIdx=ex=='squat'?topIdx:Math.round(r.iL);
+      const kb=kneeMetrics(F,botIdx),kt=kneeMetrics(F,refIdx);
+      if(kb&&kt){const dR=kb.inR-kt.inR,dL=kb.inL-kt.inL,sd=(kt.sep-kb.sep)/Math.max(.2,kt.sep);
+        o.rkd=Math.round(dR*100);o.lkd=Math.round(dL*100);
+        o.rk=dR>=KNEE_IN_THR||(sd>=0.2&&dR>=0.05)?1:0;o.lk=dL>=KNEE_IN_THR||(sd>=0.2&&dL>=0.05)?1:0}
+    }
+    return o});
+  if(out.length){const mu=Math.min(...out.map(r=>r.up));out.forEach(r=>r.slow=Math.round((r.up/mu-1)*100))}
+  return {reps:out,t,ys,d}
+}
+const ranges=a=>{const r=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]==a[j]+1)j++;r.push(j>i?a[i]+'–'+a[j]:''+a[i]);i=j+1}return r.join(', ')};
+function summarize(c){
+  const R=c.reps;if(!R.length)return 'No reps found';
+  let s=R.length+' rep'+(R.length>1?'s':'');
+  if(R.length>1){const l=R[R.length-1];s+=' · last rep ascent '+(l.slow>=0?'+':'')+l.slow+'% vs fastest'}
+  if(c.view=='front'){const m=R.filter(r=>r.rk!=null);
+    if(!m.length)s+=' · knees not clearly visible';
+    else{const f=m.filter(r=>r.rk).map(r=>r.n);s+=f.length?' · R knee in on rep'+(f.length>1?'s ':' ')+ranges(f)+' ⚠':' · R knee OK'+(m.length<R.length?' (checked '+m.length+' of '+R.length+')':'')}}
+  return s;
+}
+const fx=(v,d)=>v==null||isNaN(v)?'':(+v).toFixed(d);
+// ---- main
+async function analyzeFile(file){
+  clipCancel=false;
+  const ex=$('clipEx').value,view=$('clipView').value;
+  const m=document.createElement('div');m.id='clipModal';
+  m.innerHTML=`<h2>Analyze clip · ${ex=='squat'?'Squat':'Deadlift'} · ${view=='front'?'Front':'Side'} view</h2><div class=small id=cMsg>Starting…</div><div class=bar><div id=cBar></div></div>
+  <video id=cVid muted playsinline preload=auto style="width:100%;max-height:200px;border-radius:10px;background:#000"></video>
+  <div id=cRes></div><div class=row style="margin-top:12px"><button id=cCancel>Cancel</button></div>`;
+  document.body.appendChild(m);
+  const msg=t=>m.querySelector('#cMsg').textContent=t,v=m.querySelector('#cVid'),url=URL.createObjectURL(file);
+  const close=()=>{clipCancel=true;URL.revokeObjectURL(url);v.removeAttribute('src');m.remove()};
+  m.querySelector('#cCancel').onclick=close;
+  try{
+    v.src=url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('Could not read that video. Try a clip recorded on this device.'));setTimeout(()=>rej(new Error('Video took too long to load.')),20000);v.load()});
+    const dur=v.duration;if(!isFinite(dur)||dur<1)throw new Error('Clip is too short or unreadable.');
+    const dt=Math.max(SAMPLE_DT,dur/900),N=Math.floor((dur-0.05)/dt)+1;
+    const L=await getLandmarker(msg);if(clipCancel)return;
+    const F=[];let cur=L;const t0=performance.now();
+    for(let i=0;i<N;i++){
+      if(clipCancel)return;
+      await seekTo(v,Math.min(i*dt+0.001,dur-0.03));
+      const ts=tsBase+Math.round(i*dt*1000);let r;
+      try{r=cur.detectForVideo(v,ts)}catch(e){
+        if(lmkMode=='GPU'){try{cur.close()}catch(_){}lmk=cur=await mkLandmarker('CPU');lmkMode='CPU';tsBase=-Math.round(i*dt*1000)+1;r=cur.detectForVideo(v,tsBase+Math.round(i*dt*1000))}else throw e}
+      const lm=r&&r.landmarks&&r.landmarks[0];let p=null;
+      if(lm){p=new Float32Array(99);lm.forEach((q,k)=>{p[k*3]=q.x;p[k*3+1]=q.y;p[k*3+2]=q.visibility??1})}
+      F.push({t:v.currentTime,p});
+      m.querySelector('#cBar').style.width=Math.round((i+1)/N*100)+'%';
+      const el=(performance.now()-t0)/1000;msg('Reading frame '+(i+1)+' of '+N+' ('+lmkMode+')'+(i>5?' · about '+Math.round(el/(i+1)*(N-i-1))+'s left':''));
+    }
+    tsBase+=Math.round(N*dt*1000)+1000;
+    msg('Counting reps…');await new Promise(r=>setTimeout(r,30));
+    const det=detectReps(F,ex,view);
+    if(det.err)throw new Error(det.err);
+    const trace=[];const step=Math.max(1,Math.floor(F.length/120));for(let i=0;i<F.length;i+=step)trace.push([+F[i].t.toFixed(2),+det.ys[i].toFixed(4)]);
+    const clip={id:(S.clips.reduce((a,c)=>Math.max(a,c.id),0))+1,time:Date.now(),ex,view,set:S.sets.length||null,dur:+dur.toFixed(1),
+      reps:det.reps.map(r=>({n:r.n,t0:+r.t0.toFixed(2),tp:+r.tp.toFixed(2),t1:+r.t1.toFixed(2),rep:+r.rep.toFixed(2),down:+r.down.toFixed(2),up:+r.up.toFixed(2),slow:r.slow,depth:+r.depth.toFixed(1),rk:r.rk,lk:r.lk,rkd:r.rkd,lkd:r.lkd})),trace};
+    m.querySelector('#cCancel').textContent='Close';
+    m.querySelector('.bar').style.display='none';v.style.cssText='position:absolute;opacity:0;pointer-events:none;width:1px;height:1px';
+    if(clip.reps.length){S.clips.push(clip);save();renderLog()}
+    msg('Done in '+Math.round((performance.now()-t0)/1000)+'s · '+lmkMode);
+    showClipResult(m,clip,{F,v,pks:det.reps.map(r=>r.pk)},true);
+    m.querySelector('#cCancel').onclick=()=>{close()};
+  }catch(e){msg('⚠ '+(e&&e.message||e));m.querySelector('#cBar').style.background='var(--red)';m.querySelector('#cCancel').textContent='Close';console.error(e)}
+}
+const SKEL=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[28,30],[30,32],[27,31],[28,32]];
+function drawChart(cv,c){
+  const w=cv.width=640,h=cv.height=200,x=cv.getContext('2d');x.clearRect(0,0,w,h);
+  const T=c.trace;if(!T||T.length<2)return;
+  const t0=T[0][0],t1=T[T.length-1][0],ys=T.map(p=>p[1]),mn=Math.min(...ys),mx=Math.max(...ys),pad=14;
+  const X=t=>pad+(t-t0)/(t1-t0||1)*(w-2*pad);
+  const hy=v=>pad+(v-mn)/(mx-mn||1)*(h-2*pad); // image y grows downward, so lower hips plot lower
+  c.reps.forEach((r,i)=>{x.fillStyle=i%2?'rgba(62,123,250,.16)':'rgba(245,165,36,.16)';x.fillRect(X(r.t0),0,Math.max(2,X(r.t1)-X(r.t0)),h);
+    x.fillStyle='#e9edf2';x.font='bold 18px sans-serif';x.fillText(r.n,X(r.t0)+4,18);
+    x.strokeStyle='rgba(255,255,255,.5)';x.beginPath();x.moveTo(X(r.tp),0);x.lineTo(X(r.tp),h);x.stroke()});
+  x.strokeStyle='#7fa8ff';x.lineWidth=3;x.beginPath();T.forEach((p,i)=>{const px=X(p[0]),py=hy(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+  x.fillStyle='#8a93a0';x.font='13px sans-serif';x.fillText('hip height over time (lower on chart = hips lower)',pad,h-3);
+}
+function showClipResult(m,c,live,isNew){
+  const bySet=S.sets.map(s=>`<option value="${s.n}"${c.set==s.n?' selected':''}>Set ${s.n} (block ${s.block||1})</option>`).join('');
+  const isSq=c.ex=='squat',front=c.view=='front';
+  const rows=c.reps.map(r=>`<tr data-i="${r.n-1}"><td>${r.n}</td><td>${fx(r.rep,1)}s</td><td>${fx(r.down,1)}s</td><td>${fx(r.up,1)}s</td><td${r.slow>=25?' class=w':''}>${r.slow>0?'+':''}${r.slow}%</td><td>${fx(r.depth,0)}%</td>${front?`<td${r.rk?' class=w':''}>${r.rk==null?'–':(r.rk?'R knee in ⚠':'R ok')+(r.lk?' · L in':'')}</td>`:''}</tr>`).join('');
+  m.querySelector('#cRes').innerHTML=`<div class=sum>${summarize(c)}</div>
+  ${c.reps.length?'':'<div class=small>Check that your whole body is in frame, the camera is still, and the clip covers at least one full rep.</div>'}
+  <canvas id=cChart style="aspect-ratio:16/5"></canvas>
+  ${live?'<canvas id=cPrev style="display:none"></canvas><div class=small id=cPrevLab></div>':''}
+  <table class=fx style="margin-top:10px"><thead><tr><th style="width:8%">#</th><th>Rep</th><th>Down</th><th>Up</th><th>Slow</th><th>${isSq?'Depth':'Rise'}</th>${front?'<th style="width:26%">Knees</th>':''}</tr></thead><tbody>${rows}</tbody></table>
+  <div class=small style="margin-top:6px">Slow = ascent time vs your fastest rep. ${isSq?'Depth':'Rise'} = hip travel as % of frame height. ${front?'Knee check compares each knee to its ankle against standing; R = your right.':''}</div>
+  ${S.sets.length?`<label>Attach to set (optional)</label><select id=cAtt><option value="">None</option>${bySet}</select>`:''}
+  <div class=row style="margin-top:12px"><button id=cCsv>Clip CSV</button><button id=cDel style="color:var(--red)">Delete clip</button></div>`;
+  drawChart(m.querySelector('#cChart'),c);
+  const att=m.querySelector('#cAtt');if(att)att.onchange=()=>{const k=S.clips.find(x=>x.id==c.id);if(k){k.set=att.value?+att.value:null;save();renderLog()}};
+  m.querySelector('#cCsv').onclick=()=>$('csvClips').onclick();
+  m.querySelector('#cDel').onclick=()=>{if(confirm('Delete this clip result?')){S.clips=S.clips.filter(x=>x.id!=c.id);save();renderLog();m.querySelector('#cCancel').click()}};
+  if(live)m.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>{m.querySelectorAll('tr.sel').forEach(e=>e.classList.remove('sel'));tr.classList.add('sel');previewRep(m,c,live,+tr.dataset.i)});
+  if(live&&c.reps.length){const k=c.reps.reduce((b,r,i)=>c.ex=='squat'&&r.depth>c.reps[b].depth?i:b,0);previewRep(m,c,live,k);m.querySelector('tbody tr[data-i="'+k+'"]').classList.add('sel')}
+}
+async function previewRep(m,c,live,i){
+  const r=c.reps[i],cv=m.querySelector('#cPrev'),v=live.v;if(!r||!cv||!v.videoWidth)return;
+  // squat: deepest point of the rep. deadlift: lockout.
+  const fi=live.pks[i],f=live.F[fi];await seekTo(v,f.t);
+  cv.width=v.videoWidth;cv.height=v.videoHeight;cv.style.display='block';cv.style.aspectRatio=v.videoWidth+'/'+v.videoHeight;cv.style.maxHeight='60vh';cv.style.width='auto';cv.style.margin='8px auto 0';
+  const x=cv.getContext('2d');x.drawImage(v,0,0,cv.width,cv.height);
+  if(f.p){const P=k=>[f.p[k*3]*cv.width,f.p[k*3+1]*cv.height];x.lineWidth=Math.max(3,cv.width/150);
+    SKEL.forEach(([a,b])=>{x.strokeStyle=(a%2==0&&b%2==0)?'#f5a524':'#3e7bfa';if(a%2&&b%2)x.strokeStyle='#3e7bfa';x.beginPath();x.moveTo(...P(a));x.lineTo(...P(b));x.stroke()});
+    [[26,r.rk],[25,r.lk]].forEach(([k,fl])=>{const q=P(k);x.fillStyle=fl?'#e5484d':'#30a46c';x.beginPath();x.arc(q[0],q[1],cv.width/45,0,7);x.fill()})}
+  m.querySelector('#cPrevLab').textContent='Rep '+r.n+(c.ex=='squat'?' at the bottom':' at the top')+' · amber = your right side (model labels), blue = left; dots = knees'+(c.view=='front'?' (red = flagged)':'');
+}
+function renderClipList(){
+  const w=$('clipListWrap');if(!w)return;w.style.display=S.clips.length?'block':'none';
+  $('clipList').innerHTML=S.clips.slice().reverse().map(c=>`<div class="bcard" data-id="${c.id}" style="padding:8px 10px;border-left-color:#3a404a"><b>Clip ${c.id}</b> · ${c.ex} · ${c.view}${c.set?' · set '+c.set:''} <span class=small>${new Date(c.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span><div class=small>${summarize(c)}</div></div>`).join('');
+  $('clipList').querySelectorAll('.bcard').forEach(e=>e.onclick=()=>{const c=S.clips.find(x=>x.id==e.dataset.id);if(!c)return;
+    const m=document.createElement('div');m.id='clipModal';m.innerHTML=`<h2>Clip ${c.id} · ${c.ex=='squat'?'Squat':'Deadlift'} · ${c.view=='front'?'Front':'Side'}</h2><div id=cRes></div><div class=row style="margin-top:12px"><button id=cCancel>Close</button></div>`;
+    document.body.appendChild(m);m.querySelector('#cCancel').onclick=()=>m.remove();showClipResult(m,c,null,false)});
+}
+$('csvClips').onclick=()=>{
+  if(!S.clips.length){alert('No clips analyzed yet. Tap Analyze clip first.');return}
+  const h='clip_id,clip_time,exercise,view,set,rep,rep_sec,down_sec,up_sec,up_slowdown_pct,depth_pct,r_knee_in,l_knee_in';
+  const rows=[];S.clips.forEach(c=>c.reps.forEach(r=>rows.push([c.id,new Date(c.time).toISOString(),c.ex,c.view,c.set??'',r.n,fx(r.rep,2),fx(r.down,2),fx(r.up,2),r.slow,fx(r.depth,1),r.rk==null?'':r.rk,r.lk==null?'':r.lk].join(','))));
+  dl('lift-clips-'+stamp()+'.csv',[h,...rows].join('\n'));
+};
+
 setInterval(render,250);renderLog();render();
 </script></body></html>
